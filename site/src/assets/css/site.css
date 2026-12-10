@@ -23,16 +23,16 @@
 	--raised: #f4f5f1; /* the plate field, inside the plate mark */
 	--text: #16202a; /* copperplate ink */
 	--muted: #44505b;
-	--faint: #5d6870;
-	--rule: #c6ccc6; /* a fine engraved line */
-	--rule-strong: #7d878e; /* the plate mark, field borders */
+	--faint: #58636c;
+	--rule: #bac0bd; /* a fine engraved line */
+	--rule-strong: #737c82; /* the plate mark, field borders */
 	--accent: #2c5d87; /* Prussian blue: the Researcher, links */
 	--accent-soft: #d8e2eb;
 	--librarian: #a8432d; /* madder */
 	--librarian-soft: #f0ddd6;
 	--sap: #4f6a2e; /* applied, checked */
 	--sap-soft: #dfe7d2;
-	--gamboge: #86601a; /* a preview */
+	--gamboge: #7f5c1e; /* a preview */
 	--gamboge-soft: #f2e5c6;
 	--term-bg: #16202a;
 	--term-text: #e3e7e3;
@@ -54,7 +54,7 @@
 		--text: #dce1de;
 		--muted: #a6b0b3;
 		--faint: #8d989d;
-		--rule: #2c363f;
+		--rule: #2f3942;
 		--rule-strong: #66727c;
 		--accent: #86b4da;
 		--accent-soft: #1e3042;
@@ -75,7 +75,7 @@
 	--text: #dce1de;
 	--muted: #a6b0b3;
 	--faint: #8d989d;
-	--rule: #2c363f;
+	--rule: #2f3942;
 	--rule-strong: #66727c;
 	--accent: #86b4da;
 	--accent-soft: #1e3042;
