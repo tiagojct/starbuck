@@ -13,4 +13,4 @@ scholarly records. It has a CLI (`starbuck`) and an MCP server (`starbuck-mcp`).
 - Release: a push to main that changes the version in pyproject.toml publishes to PyPI. Do not change the version
   without approval.
 
-Metadata: workspace.yml. Shared rules: ~/agents, loaded by each tool.
+Shared rules: ~/agents, loaded by each tool.
