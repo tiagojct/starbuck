@@ -180,6 +180,7 @@ async def test_cli_claims_with_judge(manuscript, fake, monkeypatch, capsys):
     folder = manuscript.parent / "_starbuck"
     data = json.loads((folder / "draft-references.json").read_text(encoding="utf-8"))
     assert data["claims_run"]["judged_by"] == "test-model"
+    assert "Europe PMC" in data["sources"]
     evidence = json.loads((folder / "draft-claims.json").read_text(encoding="utf-8"))
     assert set(evidence["texts"]) == {"miller", "quanjer"} and len(evidence["verdicts"]) == 3
     assert len(fake.judge_prompts) == 3 and "Passages:" in fake.judge_prompts[0]
@@ -232,6 +233,11 @@ async def test_mcp_prepare_and_record(manuscript, fake, monkeypatch):
     assert out["level4"]["rejected_quotes"] == 1
     assert out["missing_verdicts"] == [ids["quanjer7"]]
     assert [a["id"] for a in out["attention"]] == [ids["quanjer8"]]
+    folder = manuscript.parent / "_starbuck"
+    evidence = json.loads((folder / "draft-claims.json").read_text(encoding="utf-8"))
+    assert evidence["verdicts"][ids["miller6"]]["verdict"] == "supported"
+    report = json.loads((folder / "draft-references.json").read_text(encoding="utf-8"))
+    assert "Europe PMC" in report["sources"]
     with pytest.raises(Exception, match="Unknown claim ids"):
         await server.record_claims(str(manuscript), [server.ClaimVerdict(id="c999", verdict="supported")])
 
@@ -297,6 +303,12 @@ def test_claim_numbers_and_missing_numbers():
     assert missing_numbers(s, "Of 1200 adults, FEV1 fell by 35 % ... mean 2.4 L") == []
     assert missing_numbers(s, "FEV1 fell by 0.35 in 1,200 adults; mean 2.4 L") == []
     assert missing_numbers(s, "FEV1 fell by 30% in 1,200 adults; mean 2.4 L") == ["35"]
+    # author-year citations are markup, not part of the claim (a page number is not a finding)
+    s2 = "The risk fell by 20% in adults (Smith et al., 2020, p. 35)."
+    assert query_text(s2) == "The risk fell by 20% in adults ."
+    assert claim_numbers(s2) == ["20"]
+    assert missing_numbers(s2, "The risk fell by 20% in adults.") == []
+    assert query_text("Smith et al. (2020a) found a 20% fall in FEV1.") == "found a 20% fall in FEV1."
 
 
 def _row(i, verdict, by):

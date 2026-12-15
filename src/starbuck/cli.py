@@ -29,7 +29,7 @@ import httpx
 from . import __version__
 from .cache import DiskCache
 from .check import check_document, check_given
-from .claims import apply, combine, judge, judge_settings, not_run, prepare, validate
+from .claims import apply, combine, judge, judge_parallel, judge_settings, not_run, prepare, validate
 from .parse import ParseError, iso_date, read_manuscript, references_from_identifiers
 from .render import RenderError, render
 from .report import report_stem, to_text, write_outputs
@@ -68,7 +68,7 @@ def exit_code(result: dict) -> int:
     s = result["summary"]
     if s.get("fail") or s.get("missing_entries"):
         return 1
-    if s.get("error"):
+    if s.get("error") or s.get("checks_incomplete"):
         return 3
     return 0
 
@@ -140,20 +140,22 @@ async def check_one(manuscript: str, args: argparse.Namespace,
             if not args.quiet:
                 print(f"Level 4: preparing {len(doc.citations)} citations ...", file=sys.stderr)
             prepared = await prepare(doc, result, src, texts, zotero)
-    if prepared is not None:
-        if not args.quiet:
-            ready = sum(c["status"] == "ready" for c in prepared["claims"])
-            print(f"Level 4: {ready} citing sentences to {settings['model']} ...", file=sys.stderr)
-        verdicts = await judge(prepared["claims"], settings, transport)
-        final, judged_by = validate(prepared, verdicts), settings["model"]
-        if second:
+        if prepared is not None:
+            result["sources"] = sorted(src.used)
             if not args.quiet:
-                print(f"Level 4: the same sentences to {second['model']} ...", file=sys.stderr)
-            verdicts2 = await judge(prepared["claims"], second, transport)
-            final = combine(final, validate(prepared, verdicts2))
-            judged_by = f"{settings['model']} and {second['model']}"
-            verdicts = {"first": verdicts, "second": verdicts2}
-        apply(result, final, judged_by)
+                ready = sum(c["status"] == "ready" for c in prepared["claims"])
+                print(f"Level 4: {ready} citing sentences to {settings['model']} ...", file=sys.stderr)
+            parallel = judge_parallel()
+            verdicts = await judge(prepared["claims"], settings, transport, parallel=parallel, cache=src.disk)
+            final, judged_by = validate(prepared, verdicts), settings["model"]
+            if second:
+                if not args.quiet:
+                    print(f"Level 4: the same sentences to {second['model']} ...", file=sys.stderr)
+                verdicts2 = await judge(prepared["claims"], second, transport, parallel=parallel, cache=src.disk)
+                final = combine(final, validate(prepared, verdicts2))
+                judged_by = f"{settings['model']} and {second['model']}"
+                verdicts = {"first": verdicts, "second": verdicts2}
+            apply(result, final, judged_by)
     out_dir = Path(args.out).expanduser() if args.out else Path(doc.path).parent / "_starbuck"
     paths = write_outputs(result, out_dir, report_stem(doc.path))
     if prepared is not None:
@@ -186,7 +188,7 @@ async def run_ids(args: argparse.Namespace, transport: httpx.AsyncBaseTransport 
             title = f" {rec.get('title')}" if rec.get("title") else ""
             print(f"{r['verdict'].upper():<6} {r['reference'].get('raw', r['key'])}:{title} [{msgs}]")
     s = result["summary"]
-    return 1 if s.get("fail") else 3 if s.get("error") else 0
+    return 1 if s.get("fail") else 3 if s.get("error") or s.get("checks_incomplete") else 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -220,6 +222,8 @@ def parser() -> argparse.ArgumentParser:
     i.add_argument("--no-cache", action="store_true")
     k = sub.add_parser("cache", help="show or empty the cache of service answers")
     k.add_argument("--clear", action="store_true", help="delete every kept answer")
+    from .web import add_web_parser
+    add_web_parser(sub)
     add_fix_parser(sub)
     return p
 
@@ -240,6 +244,9 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.command == "cache":
             code = run_cache(args)
+        elif args.command == "web":
+            from .web import web_main
+            code = web_main(args)
         elif args.command == "fix":
             code = asyncio.run(run_fix(args))
         else:

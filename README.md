@@ -104,13 +104,31 @@ starbuck ids 10.1183/09031936.00080312 arXiv:1706.03762
 starbuck check paper.qmd --claims            # also level 4 (see below)
 starbuck check ch1.qmd ch2.qmd ch3.qmd       # several files, one report each
 starbuck fix paper.qmd                       # propose corrections (see below)
+starbuck web                                 # check manuscripts in a local browser view
 starbuck cache --clear                       # empty the cache of service answers
 ```
 
+### Local web view
+
+`starbuck web` starts a single-user page on `127.0.0.1` and opens the browser.
+Drop a manuscript and its bibliography files, or enter a path on this computer.
+The page shows the verdicts and findings, lists citations without an entry and
+sentences without a citation, and opens the HTML report. If a judge model is
+configured, the page can also run level 4 for the manuscript.
+
+The server uses a random link token, an HttpOnly SameSite=Strict cookie and
+same-origin JSON requests. It binds to localhost only. Uploaded files are
+checked in a temporary folder and removed; path checks write their report to
+`_starbuck` next to the manuscript, as the command line does. Use `--port` to
+choose a port and `--no-open` to keep the browser closed.
+
 Starbuck keeps the answers of the services in a cache, so a second run asks
 again only for new or changed references. Answers that report retractions and
-corrections are kept for one day; records for seven days. Use `--no-cache` to ask
-every service again.
+corrections are kept for one day; records for seven days. Successful level 4
+judge answers are kept for 30 days, keyed by the model and the exact prompt, so
+a rerun asks only for claims that failed or whose evidence changed. Expired
+answers are removed when the cache opens. Use `--no-cache` to ask every service
+and the judge again.
 
 ```sh
 starbuck check paper.docx                    # Word, with or without citation fields
@@ -139,8 +157,10 @@ Formats:
 
 - Markdown and Quarto (`.md`, `.qmd`, `.Rmd`, `.txt`).
 - Word (`.docx`). Without citation fields, Starbuck reads the text: numbered or
-  author-year citations, and superscript citation numbers (except on the title
-  page). Locations in the report are paragraph numbers.
+  author-year citations, superscript citation numbers (except on the title page;
+  in a document without headings, the first block is taken as the title page),
+  and citations in footnotes and endnotes. Locations in the report are paragraph
+  numbers.
 - LaTeX (`.tex`): `\cite` and its natbib and biblatex forms, with the files of
   `\bibliography` or `\addbibresource`, or a `thebibliography` environment.
 
@@ -237,7 +257,11 @@ supported in a sentence that another of its sources supports gets a Note
 (OpenScholar).
 
 1. Set the model. Any OpenAI-compatible endpoint works (a hosted provider, or a
-   local server such as Ollama):
+   local server such as Ollama). In `starbuck web`, or in the References panel of
+   Sub-Sub, select Judge settings and enter the endpoint, model and key. The
+   settings are saved in `~/.config/starbuck/config.json` (or `STARBUCK_CONFIG`),
+   readable only by you, and shared by the CLI, the web view and Sub-Sub. You can
+   also set them in the environment; environment variables take precedence:
 
    ```sh
    export STARBUCK_JUDGE_URL=https://api.example.org/v1
@@ -253,10 +277,11 @@ supported in a sentence that another of its sources supports gets a Note
    starbuck check paper.qmd --claims --zotero                          # full texts from Zotero
    ```
 
-`--zotero` reads a copy of `~/Zotero/zotero.sqlite` (or the folder you give,
-or `STARBUCK_ZOTERO_DIR`), so Zotero can stay open and the library does not
-change. Starbuck matches a cited work by DOI or by its exact title, and takes
-the text from Zotero's full-text index or from the PDF.
+`--zotero` takes a snapshot of `~/Zotero/zotero.sqlite` (or the folder you give,
+or `STARBUCK_ZOTERO_DIR`) with SQLite's backup API, so Zotero can stay open and
+the library does not change. Starbuck matches a cited work by DOI or by its
+exact title, skips trashed items, notes and attachments, and takes the text
+from Zotero's full-text index or from the PDF.
 
 Without `--claims`, or without the model settings, level 4 does not run and the
 report says so. Level 4 sends the citing sentences and the source passages to
@@ -273,7 +298,9 @@ A language model can be wrong. Read the source before you change the text.
 | `NCBI_API_KEY` | Higher request rate for PubMed. |
 | `OPENALEX_API_KEY` | OpenAlex API key. |
 | `QUARTO_PATH` | Path to Quarto when it is not on the PATH. |
-| `STARBUCK_JUDGE_URL`, `STARBUCK_JUDGE_MODEL`, `STARBUCK_JUDGE_KEY` | Level 4 model (OpenAI-compatible endpoint). |
+| `STARBUCK_JUDGE_URL`, `STARBUCK_JUDGE_MODEL`, `STARBUCK_JUDGE_KEY` | Level 4 model (OpenAI-compatible endpoint). Used instead of the saved settings. |
+| `STARBUCK_CONFIG` | Path to the settings file (default `~/.config/starbuck/config.json`). |
+| `STARBUCK_JUDGE_PARALLEL` | Number of judge requests sent at once (default 2, range 1 to 16). |
 | `STARBUCK_JUDGE2_MODEL`, `STARBUCK_JUDGE2_URL`, `STARBUCK_JUDGE2_KEY` | Optional second judge. The URL and key default to the first judge's. |
 | `STARBUCK_ZOTERO_DIR` | Zotero data folder for `--zotero` (default `~/Zotero`). |
 | `STARBUCK_CACHE_DIR` | Folder of the cache (default: the user cache folder). |

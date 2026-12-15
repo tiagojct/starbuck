@@ -38,6 +38,7 @@ CONCERN = {"expression_of_concern", "expression-of-concern"}
 CORRECTED = {"correction", "erratum", "corrigendum", "addendum", "clarification"}
 BLOCKED = {401, 403, 429}  # web pages: the server answered, but not to a program
 ORDER = {"pass": 0, "note": 1, "warn": 2, "fail": 3, "error": 4}
+INCOMPLETE = {"service_error", "search_incomplete"}  # findings that mean some check did not run
 
 THRESHOLDS = {"title_ok": TITLE_OK, "title_mismatch": TITLE_MISMATCH, "contain_ok": CONTAIN_OK,
               "contain_mismatch": CONTAIN_MISMATCH, "search_found": SEARCH_FOUND,
@@ -248,6 +249,8 @@ async def _status(out: Outcome, src: Sources, crossref_doi: str | None, pubmed: 
             out.add("warn", "is_notice", "The cited item is a retraction notice, not a research article.")
         if "Published Erratum" in types:
             out.add("warn", "is_notice", "The cited item is an erratum notice, not a research article.")
+        if any(t.strip().lower() == "expression of concern" for t in types):
+            out.add("warn", "is_notice", "The cited item is an expression of concern notice, not a research article.")
 
     rec = out.record or {}
     for n in rec.get("notice_of") or []:
@@ -534,6 +537,10 @@ async def check_reference(ref: Reference, src: Sources, pubmed: dict[str, dict],
         if out.exists["status"] == "found_by_search" and out.record and out.record.get("doi"):
             crossref_doi = out.record["doi"]
         pubmed_rec = records.get("pmid") or (out.record if (out.record or {}).get("source") == "PubMed" else None)
+        if not crossref_doi and not ref.doi and out.match.get("status") != "mismatch":
+            # A PMID or arXiv record supplies the DOI whose update notices Crossref may know about.
+            crossref_doi = ((pubmed_rec or {}).get("doi")
+                            or (records.get("arxiv") or {}).get("journal_doi") or "")
         await _status(out, src, crossref_doi, pubmed_rec, records.get("arxiv"), as_of)
 
     if out.errors:
@@ -598,6 +605,11 @@ def summarise(results: list[dict]) -> dict[str, int]:
     return counts
 
 
+def incomplete_count(results: list[dict]) -> int:
+    """References where a service did not answer for some check."""
+    return sum(any(f["code"] in INCOMPLETE for f in r["findings"]) for r in results)
+
+
 async def check_document(doc: Document, src: Sources, include_uncited: bool = False,
                          progress: Callable[[int, int], None] | None = None) -> dict:
     cited = doc.cited_keys()
@@ -617,9 +629,9 @@ async def check_document(doc: Document, src: Sources, include_uncited: bool = Fa
         "document": doc.path, "style": doc.style, "bibliography": doc.bibliography, "warnings": doc.warnings,
         **({"manuscript_date": doc.date} if doc.date else {}), "unit": doc.unit,
         "levels": [1, 2, 3],
-        "summary": {"references_checked": len(results), **counts, "citations": len(doc.citations),
-                    "cited_keys": len(cited), "missing_entries": len(missing), "uncited_entries": len(uncited),
-                    "uncited_sentences": len(doc.uncited_sentences)},
+        "summary": {"references_checked": len(results), **counts, "checks_incomplete": incomplete_count(results),
+                    "citations": len(doc.citations), "cited_keys": len(cited), "missing_entries": len(missing),
+                    "uncited_entries": len(uncited), "uncited_sentences": len(doc.uncited_sentences)},
         "references": results, "missing": missing, "uncited": uncited,
         # sentences that state a finding and cite nothing (parse.uncited_sentences); never a Fail or a Check
         "uncited_sentences": doc.uncited_sentences[:MAX_UNCITED],
@@ -631,5 +643,6 @@ async def check_given(refs: list[Reference], src: Sources) -> dict:
     results = await check_references(refs, src)
     return {"starbuck": __version__,
             "checked_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
-            "levels": [1, 2, 3], "summary": {"references_checked": len(results), **summarise(results)},
+            "levels": [1, 2, 3], "summary": {"references_checked": len(results), **summarise(results),
+                                              "checks_incomplete": incomplete_count(results)},
             "references": results, "sources": sorted(src.used), "thresholds": THRESHOLDS}

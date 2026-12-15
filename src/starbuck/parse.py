@@ -45,7 +45,7 @@ def entry(line: str) -> tuple[str, str] | None:
     """(number, text) of a numbered reference entry, or None."""
     m = ENTRY_RE.match(line)
     return (next(g for g in m.groups()[:4] if g), m.group(5).strip()) if m else None
-NUM_CITE_RE = re.compile(r"(?<![!\w\]])\[(\d{1,4}(?:\s*[-–]\s*\d{1,4})?(?:\s*[,;]\s*\d{1,4}"
+NUM_CITE_RE = re.compile(r"(?<![!\]])\[(\d{1,4}(?:\s*[-–]\s*\d{1,4})?(?:\s*[,;]\s*\d{1,4}"
                          r"(?:\s*[-–]\s*\d{1,4})?)*)\](?!\()")
 ABBREV = re.compile(r"(?:\bet al|\be\.g|\bi\.e|\bcf|\bvs|\bFigs?|\bEqs?|\bpp?|\bNo|\bVol|\bRefs?|\bTab|\bSuppl|"
                     r"\bapprox|\bca|\bresp|\bed|\beds|\bDr|\bProf|\bSt|\b[A-Z])\.$")
@@ -451,6 +451,33 @@ def _first_name(names: str) -> str:
     return re.split(r"\s+et\s+al|\s+and\s+|\s*&\s*|,", names.strip(), maxsplit=1)[0].strip()
 
 
+AUTHOR_PARTICLES = {"van", "von", "de", "da", "der", "den", "del", "di", "du", "le", "la", "dos", "al", "bin"}
+NOT_NAMES = {
+    "a", "about", "almost", "an", "and", "after", "approximately", "are", "around", "as", "at", "be",
+    "been", "before", "between", "by", "during", "for", "from", "in", "into", "is", "nearly", "of", "on",
+    "or", "over", "since", "than", "that", "the", "this", "through", "to", "under", "until", "was",
+    "were", "with", "within", "without", "figure", "fig", "table", "section", "chapter", "appendix",
+    "year", "years", "january", "february", "march", "april", "may", "june", "july", "august",
+    "september", "october", "november", "december",
+}
+
+
+def _plausible_author(name: str) -> bool:
+    """Whether an unmatched author-year candidate looks like a name and not prose such as "In 2019"."""
+    if not name or re.search(r"\d", name):
+        return False
+    tokens = re.findall(r"[A-Za-zÀ-ÿ'’\-]+", name)
+    if not tokens:
+        return False
+    for token in tokens:
+        low = token.lower()
+        if low in AUTHOR_PARTICLES:
+            continue
+        if low in NOT_NAMES or token[0].islower():
+            return False
+    return True
+
+
 def _author_year(text: str, masked: str, body_start: int) -> tuple[list[Citation], list[Reference]] | None:
     heads = list(REF_HEADING.finditer(masked, body_start))
     if not heads:
@@ -502,7 +529,11 @@ def _author_year(text: str, masked: str, body_start: int) -> tuple[list[Citation
         name = _first_name(name)
         if not name or len(name.split()) > 4:
             return
-        key = find(name, year) or f"{name} {year}"
+        key = find(name, year)
+        if not key:
+            if not _plausible_author(name):
+                return
+            key = f"{name} {year}"
         if (at, key) in seen:
             return
         seen.add((at, key))
@@ -534,10 +565,10 @@ def read_manuscript(path: str | Path, bibliography: list[str | Path] | None = No
     fields: list[dict] = []
     paragraphs: list[int] | None = None
     declared_bibs: list[Path] = []
-    tex_date = ""
+    tex_date = docx_date = ""
     try:
         if suffix == ".docx":
-            text, fields, paragraphs, _ = docx_to_markdown(p)
+            text, fields, paragraphs, docx_date = docx_to_markdown(p)
         elif suffix in (".tex", ".ltx"):
             text, declared_bibs, tex_date = latex_to_markdown(p)
         else:
@@ -547,7 +578,7 @@ def read_manuscript(path: str | Path, bibliography: list[str | Path] | None = No
     meta, body_start = _front_matter(text)
     masked = _mask(text)
     doc = Document(path=str(p), style="none", uncited_sentences=uncited_sentences(text, masked, body_start),
-                   date=iso_date(meta.get("date")) or iso_date(tex_date),
+                   date=iso_date(meta.get("date")) or iso_date(tex_date) or iso_date(docx_date),
                    unit="paragraph" if paragraphs is not None else "line")
     try:
         _read(doc, p, text, meta, masked, body_start, bibliography, declared_bibs, fields)

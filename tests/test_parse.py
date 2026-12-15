@@ -140,6 +140,53 @@ a [link](https://example.org) and [6](https://x.org).
     assert doc.missing() == {}
 
 
+def test_numbered_citation_attached_to_a_word(tmp_path):
+    f = tmp_path / "adjacent.md"
+    f.write_text("Evidence[1] supports this claim, and so do others[2, 3].\n\n"
+                 "## References\n\n1. Miller. Standardisation of spirometry. 2005.\n"
+                 "2. Quanjer. Multi-ethnic reference values. 2012.\n3. Graham. Standardization update. 2019.\n")
+    doc = read_manuscript(f)
+    assert doc.style == "numbered"
+    assert [c.key for c in doc.citations] == ["1", "2", "3"]
+
+
+def test_author_year_ignores_parenthetical_phrases_that_are_not_citations(tmp_path):
+    f = tmp_path / "apa.md"
+    f.write_text("# Intro\n\nRates fell (In 2019, by 20%). Cases rose (Since 2020) and (May 2020). "
+                 "Another (Around 2020) and a figure (Figure 2, 2020). Real work (Smith et al., 2020).\n\n"
+                 "## References\n\nSmith, J. (2020). A study of something. Lancet, 1, 1-2.\n")
+    doc = read_manuscript(f)
+    assert doc.style == "authoryear"
+    assert [c.key for c in doc.citations] == ["smith2020"]
+    assert doc.missing() == {}
+
+
+def test_latex_and_word_dates_and_attached_citations(tmp_path):
+    import zipfile
+
+    tex = tmp_path / "p.tex"
+    tex.write_text(
+        "\\begin{document}\nSpirometry needs standards\\cite{mil05}.\n"
+        "\\begin{thebibliography}{9}\n\\bibitem{mil05} M. R. Miller, Standardisation of spirometry, "
+        "Eur Respir J (2005). doi:10.1183/09031936.05.00034805\n\\end{thebibliography}\n\\end{document}\n")
+    doc = read_manuscript(tex)
+    assert doc.style == "numbered"
+    assert [(c.key, c.line) for c in doc.citations] == [("1", 2)]
+
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    docx = tmp_path / "dated.docx"
+    with zipfile.ZipFile(docx, "w") as z:
+        z.writestr("word/document.xml",
+                   f'<?xml version="1.0"?><w:document {ns}><w:body><w:p><w:r><w:t>Text [1].</w:t></w:r></w:p>'
+                   "</w:body></w:document>")
+        z.writestr("docProps/core.xml",
+                   '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+                   'xmlns:dcterms="http://purl.org/dc/terms/"><dcterms:created '
+                   'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="dcterms:W3CDTF">'
+                   "2024-03-01T10:00:00Z</dcterms:created></cp:coreProperties>")
+    assert read_manuscript(docx).date == "2024-03-01"
+
+
 def test_no_bibliography_warns(tmp_path: Path):
     ms = tmp_path / "x.md"
     ms.write_text("Claim [@a2020].\n", encoding="utf-8")

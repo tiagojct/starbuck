@@ -33,7 +33,12 @@ were what when where which while who will with would also between both each othe
 before during per via""".split())
 
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\[])")
-CITATION_MARKUP = re.compile(r"\[[^\]]*@[^\]]*\]|(?<![\w.])@[\w:.#$%&\-+?<>~/]+|\[\d+(?:\s*[-,–]\s*\d+)*\]")
+CITATION_MARKUP = re.compile(
+    r"\[[^\]]*@[^\]]*\]"  # Pandoc [@key]
+    r"|(?<![\w.])@[\w:.#$%&\-+?<>~/]+"  # Pandoc @key
+    r"|\[\d+(?:\s*[-,–]\s*\d+)*\]"  # numbered [1], [2-4]
+    r"|\([^()]*\b(?:1[5-9]|20)\d\d[a-z]?\b[^()]*\)"  # author-year (Smith et al., 2020, p. 3)
+    r"|\b[A-Z][\w'’\-]+(?:\s+et\s+al\.?)?\s+\([^()]*\b(?:1[5-9]|20)\d\d[a-z]?\b[^()]*\)")  # Smith (2020)
 
 
 # ---------------------------------------------------------------- text handling

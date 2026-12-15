@@ -1,3 +1,5 @@
+import httpx
+
 from fake_services import FakeServices
 from starbuck.check import check_document, check_references
 from starbuck.models import Citation, Document, Reference
@@ -194,6 +196,24 @@ async def test_document_lists_missing_and_skips_uncited(src):
     assert result["summary"]["pass"] == 1 and result["summary"]["missing_entries"] == 1
     assert result["references"][0]["cited_in"] == [{"line": 3, "sentence": "Standards matter [@miller]."}]
     assert "Crossref" in result["sources"]
+
+
+async def test_invalid_url_is_a_check_not_a_crash(src):
+    res = await one(src, Reference(key="1", kind="numbered", raw="https://①", url="https://①"))
+    assert res["verdict"] == "warn" and res["exists"]["status"] == "web_page_unreachable"
+    assert "web_unreachable" in codes(res)
+
+
+async def test_unreadable_doi_handle_answer_is_not_reported_as_a_missing_doi():
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "doi.org":
+            return httpx.Response(200, text="<html>maintenance</html>")
+        return FakeServices().handle(request)
+
+    async with Sources(transport=httpx.MockTransport(handle), pacing=False, retry_delay=0) as s:
+        res = (await check_references([ref("x", title="X y z w", doi="10.9999/elsewhere")], s))[0]
+    assert res["verdict"] == "error"
+    assert "doi_not_found" not in codes(res)
 
 
 async def test_entries_with_only_a_link_or_nothing(src):

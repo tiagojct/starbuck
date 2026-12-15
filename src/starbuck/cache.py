@@ -28,7 +28,7 @@ TTL = {
     "cr:": 7 * DAY, "dc:": 7 * DAY, "h:": 7 * DAY, "ax:": 7 * DAY, "ol:": 7 * DAY,
     "epmc:": 7 * DAY, "pmc:": 30 * DAY,
     "crs:": 7 * DAY, "pms:": 7 * DAY, "oas:": 7 * DAY, "dcs:": 7 * DAY, "ols:": 7 * DAY,
-    "epmcft:": 30 * DAY, "upw:": 7 * DAY, "pdf:": 30 * DAY,
+    "epmcft:": 30 * DAY, "upw:": 7 * DAY, "pdf:": 30 * DAY, "jc:": 30 * DAY,
 }
 NOT_FOUND_TTL = DAY  # an empty answer (404, no record) can change when a record is added
 MISSING = object()
@@ -57,6 +57,7 @@ class DiskCache:
         self.db = sqlite3.connect(self.path, timeout=10)
         self.db.execute("CREATE TABLE IF NOT EXISTS answers (key TEXT PRIMARY KEY, saved REAL, expires REAL, "
                         "value TEXT)")
+        self.db.execute("DELETE FROM answers WHERE expires < ?", (time.time(),))  # prune expired answers
         self.db.commit()
         self.hits = 0
 

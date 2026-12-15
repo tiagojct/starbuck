@@ -21,14 +21,17 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
 from . import APP_NAME, __version__
+from .cache import MISSING
 from .check import ORDER, summarise
 from .evidence import ABSTRACT, FULL_TEXT, NONE, TOP_K, normalise, query_text, quote_in, rank, source_text
 from .models import Document
@@ -140,32 +143,172 @@ def parse_answer(content: str) -> dict:
     return data
 
 
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def config_file(env: dict[str, str] | None = None) -> Path:
+    """The settings file shared by Starbuck and Sub-Sub (STARBUCK_CONFIG overrides the path)."""
+    e = os.environ if env is None else env
+    return Path(e.get("STARBUCK_CONFIG") or "~/.config/starbuck/config.json").expanduser()
+
+
+def _read_config(env: dict[str, str] | None = None) -> dict:
+    try:
+        data = json.loads(config_file(env).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_config(data: dict, env: dict[str, str] | None = None) -> None:
+    path = config_file(env)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _endpoint(url: str) -> str:
+    url = url.strip()
+    if not url:
+        return ""
+    return url if url.rstrip("/").endswith("/chat/completions") else url.rstrip("/") + "/chat/completions"
+
+
+def validate_judge(url: str, model: str, key: str = "") -> tuple[str, str, str]:
+    """Check a judge endpoint, model and key written by a person; raise ValueError with a readable message."""
+    url, model, key = (url or "").strip(), (model or "").strip(), (key or "").strip()
+    if not url:
+        raise ValueError("The endpoint is required.")
+    if len(url) > 500 or re.search(r"\s", url):
+        raise ValueError("The endpoint must be a URL without spaces.")
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("The endpoint must be a full URL, for example https://api.example.org/v1.")
+    if parts.scheme == "http" and parts.hostname not in LOCAL_HOSTS:
+        raise ValueError("Use https:// for a server on another computer.")
+    if not model:
+        raise ValueError("The model id is required.")
+    if len(model) > 200 or re.search(r"\s", model):
+        raise ValueError("A model id has no spaces.")
+    if len(key) > 400 or (key and re.search(r"\s", key)):
+        raise ValueError("That does not look like an API key.")
+    return url, model, key
+
+
+def load_saved_judge(env: dict[str, str] | None = None, name: str = "judge") -> dict[str, str] | None:
+    item = _read_config(env).get(name)
+    if not isinstance(item, dict):
+        return None
+    try:
+        url, model, key = validate_judge(str(item.get("url") or ""), str(item.get("model") or ""),
+                                         str(item.get("key") or ""))
+    except ValueError:
+        return None
+    return {"url": url, "model": model, "key": key}
+
+
+def judge_status(env: dict[str, str] | None = None) -> dict:
+    """What the page needs to show the judge settings, without the key."""
+    e = os.environ if env is None else env
+    url = e.get("STARBUCK_JUDGE_URL", "").strip()
+    model = e.get("STARBUCK_JUDGE_MODEL", "").strip()
+    if url or model:
+        return {"configured": bool(url and model), "source": "environment", "url": url, "model": model,
+                "hasKey": bool(e.get("STARBUCK_JUDGE_KEY", "").strip())}
+    saved = load_saved_judge(env=env)
+    if saved:
+        return {"configured": True, "source": "settings", "url": saved["url"], "model": saved["model"],
+                "hasKey": bool(saved["key"])}
+    return {"configured": False, "source": "none", "url": "", "model": "", "hasKey": False}
+
+
+def save_judge_settings(url: str, model: str, key: str = "", env: dict[str, str] | None = None) -> dict:
+    url, model, key = validate_judge(url, model, key)
+    data = _read_config(env)
+    old = data.get("judge") if isinstance(data.get("judge"), dict) else {}
+    if not key and isinstance(old, dict) and _endpoint(str(old.get("url") or "")) == _endpoint(url):
+        key = str(old.get("key") or "").strip()
+    data["judge"] = {"url": url, "model": model, "key": key}
+    _write_config(data, env)
+    return judge_status(env)
+
+
+def remove_judge_settings(env: dict[str, str] | None = None) -> dict:
+    data = _read_config(env)
+    data.pop("judge", None)
+    _write_config(data, env)
+    return judge_status(env)
+
+
 def judge_settings(env: dict[str, str] | None = None, prefix: str = "STARBUCK_JUDGE") -> dict[str, str] | None:
-    """Judge endpoint from STARBUCK_JUDGE_URL, STARBUCK_JUDGE_MODEL and STARBUCK_JUDGE_KEY, or None.
-    prefix="STARBUCK_JUDGE2" reads the second judge; its URL and key default to the first judge's."""
+    """Judge endpoint from STARBUCK_JUDGE_URL, STARBUCK_JUDGE_MODEL and STARBUCK_JUDGE_KEY, or the saved
+    settings from `starbuck web`. prefix="STARBUCK_JUDGE2" reads the second judge; its URL and key default
+    to the first judge's."""
+    explicit = env is not None
     e = os.environ if env is None else env
     url, model = e.get(f"{prefix}_URL", "").strip(), e.get(f"{prefix}_MODEL", "").strip()
     key = e.get(f"{prefix}_KEY", "").strip()
+    if not explicit and not (url or model):
+        saved = load_saved_judge(name="judge" if prefix == "STARBUCK_JUDGE" else "judge2")
+        if saved:
+            url, model, key = saved["url"], saved["model"], saved["key"]
     if prefix != "STARBUCK_JUDGE" and model and not url:
         url, key = e.get("STARBUCK_JUDGE_URL", "").strip(), key or e.get("STARBUCK_JUDGE_KEY", "").strip()
     if not (url and model):
         return None
-    if not url.rstrip("/").endswith("/chat/completions"):
-        url = url.rstrip("/") + "/chat/completions"
-    return {"url": url, "model": model, "key": key}
+    return {"url": _endpoint(url), "model": model, "key": key}
+
+
+def judge_parallel(env: dict[str, str] | None = None) -> int:
+    """How many judge requests to send at once (STARBUCK_JUDGE_PARALLEL, default 2, range 1 to 16)."""
+    e = os.environ if env is None else env
+    try:
+        n = int(str(e.get("STARBUCK_JUDGE_PARALLEL", "")).strip() or 2)
+    except ValueError:
+        return 2
+    return max(1, min(n, 16))
 
 
 async def judge(claims: list[dict], settings: dict[str, str],
-                transport: httpx.AsyncBaseTransport | None = None, parallel: int = 2) -> dict[str, dict]:
-    """Ask the judge model about every ready claim. Returns id -> {verdict, quote, reason}."""
+                transport: httpx.AsyncBaseTransport | None = None, parallel: int = 2,
+                cache=None) -> dict[str, dict]:
+    """Ask the judge model about every ready claim. Returns id -> {verdict, quote, reason}.
+
+    Successful answers are kept in the optional DiskCache, keyed by the model, the endpoint
+    and the exact prompt (sentence, source label and passages). A rerun reuses them and asks
+    only for claims that failed last time, or whose evidence changed."""
     headers = {"User-Agent": f"{APP_NAME}/{__version__}"}
     if settings.get("key"):
         headers["Authorization"] = f"Bearer {settings['key']}"
-    sem = asyncio.Semaphore(parallel)
+    sem = asyncio.Semaphore(max(1, parallel))
     out: dict[str, dict] = {}
+
+    def cache_key(c: dict) -> str:
+        body = {"url": settings["url"], "model": settings["model"], "messages": messages(c)}
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        return f"jc:{digest}"
+
     async with httpx.AsyncClient(timeout=180, transport=transport, headers=headers) as http:
 
         async def one(c: dict) -> None:
+            key = cache_key(c) if cache is not None else ""
+            if cache is not None and (kept := cache.get(key)) is not MISSING:
+                out[c["id"]] = kept
+                return
             body = {"model": settings["model"], "messages": messages(c), "temperature": 0}
             last = ""
             async with sem:
@@ -174,11 +317,13 @@ async def judge(claims: list[dict], settings: dict[str, str],
                         r = await http.post(settings["url"], json=body)
                     except httpx.HTTPError as exc:
                         last = f"{type(exc).__name__}"
-                        await asyncio.sleep(2 * (attempt + 1))
+                        if attempt < 3:
+                            await asyncio.sleep(2 * (attempt + 1))
                         continue
                     if r.status_code == 429 or r.status_code >= 500:
                         last = f"HTTP {r.status_code}"
-                        await asyncio.sleep(2 * (attempt + 1))
+                        if attempt < 3:
+                            await asyncio.sleep(2 * (attempt + 1))
                         continue
                     if r.status_code == 400 and "temperature" in body and "temperature" in r.text.lower():
                         # Some models accept only their default temperature; ask again without it.
@@ -190,7 +335,10 @@ async def judge(claims: list[dict], settings: dict[str, str],
                         break
                     try:
                         content = r.json()["choices"][0]["message"]["content"]
-                        out[c["id"]] = {**parse_answer(content), "judged_by": settings["model"]}
+                        row = {**parse_answer(content), "judged_by": settings["model"]}
+                        if cache is not None:
+                            cache.set(key, row)
+                        out[c["id"]] = row
                         return
                     except (KeyError, IndexError, TypeError, ValueError) as exc:
                         last = f"unreadable answer ({exc})"

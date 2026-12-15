@@ -20,7 +20,7 @@ ARXIV_NEW = r"\d{4}\.\d{4,5}"
 ARXIV_OLD = r"[a-z][a-z\-]+(?:\.[A-Z]{2})?/\d{7}"
 ARXIV_RE = re.compile(
     rf"(?:\barXiv\s*:\s*|arxiv\.org/(?:abs|pdf|html)/)({ARXIV_NEW}|{ARXIV_OLD})(?:v\d+)?", re.IGNORECASE)
-ISBN_RE = re.compile(r"\bISBN(?:-1[03])?\s*:?\s*([\dXx][\d\-\s]{8,16}[\dXx])")
+ISBN_RE = re.compile(r"\bISBN(?:-1[03])?\s*:?\s*([\dXx][\d\-\s]{8,16}[\dXx])", re.IGNORECASE)
 URL_RE = re.compile(r"https?://[^\s<>\"'|]+")
 
 PAIRS = {")": "(", "]": "[", "}": "{"}
@@ -60,10 +60,13 @@ def norm_isbn(value: str | None) -> str | None:
     if not re.fullmatch(r"\d{9}[\dX]|\d{13}", v):
         return None
     if len(v) == 10:
+        if sum((10 - i) * (10 if c == "X" else int(c)) for i, c in enumerate(v)) % 11:
+            return None
         core = "978" + v[:9]
         total = sum((1 if i % 2 == 0 else 3) * int(c) for i, c in enumerate(core))
         return core + str((10 - total % 10) % 10)
-    return v
+    total = sum((1 if i % 2 == 0 else 3) * int(c) for i, c in enumerate(v[:12]))
+    return v if int(v[12]) == (10 - total % 10) % 10 else None
 
 
 def norm_arxiv(value: str | None) -> str | None:
@@ -86,8 +89,8 @@ def detect(identifier: str) -> tuple[str, str] | None:
         return ("pmid", digits) if digits else None
     if re.fullmatch(r"(?:pmcid:\s*)?pmc\d{4,9}", low):
         return ("pmcid", "PMC" + re.sub(r"\D", "", s))
-    if low.startswith("isbn:"):
-        isbn = norm_isbn(s[5:])
+    if m := re.match(r"isbn\b\s*:?\s*(.+)$", s, re.IGNORECASE):
+        isbn = norm_isbn(m.group(1))
         return ("isbn", isbn) if isbn else None
     if low.startswith("arxiv:") or "arxiv.org/" in low or re.fullmatch(rf"{ARXIV_NEW}(?:v\d+)?", s):
         a = norm_arxiv(s if not low.startswith("arxiv:") else s[6:].strip())
@@ -225,9 +228,16 @@ def name_in_text(name: str | None, text: str | None) -> bool:
     return n > 1 and len(want[-1]) >= 4 and want[-1] in have
 
 
+AUTHOR_INITIALS = re.compile(r"\b[A-Z][a-z][\w'’\-]+[,\s]+(?:[A-Z]\.?\s*){1,3}(?=\s|$|,)")
+
+
 def _author_list(part: str) -> bool:
+    if re.search(r"\bet al\b", part):
+        return True
     chunks = [c.strip() for c in re.split(r",|;|\band\b|&", part) if c.strip()]
-    return len(chunks) >= 2 and all(len(c.split()) <= 3 for c in chunks) or bool(re.search(r"\bet al\b", part))
+    if len(chunks) < 2 or not all(len(c.split()) <= 3 for c in chunks):
+        return False
+    return bool(AUTHOR_INITIALS.search(part))
 
 
 def guess_title(entry: str) -> str:
@@ -240,5 +250,7 @@ def guess_title(entry: str) -> str:
     parts = re.split(r"[.?!]\s+|\s+[\u2013\u2014]\s+|\s*\n\s*", entry or "")
     parts = [re.sub(r"^\s*\[?\d+[.)\]]\s*", "", x).strip(" .,;\"'\u201c\u201d") for x in parts]
     good = [x for x in parts if len(x.split()) >= 4 and not _author_list(x)
-            and not re.search(r"\d{4}\s*[;:(]\s*\d", x)]
+            and not re.search(r"\d{4}\s*[;:(]\s*\d", x)
+            and not (re.search(r"\b(?:1[89]|20)\d\d[).]?\s*$", x)
+                     and not re.search(r"\b(?:of|the|and|for|with|from|in|on|to)\b", x, re.IGNORECASE))]
     return max(good, key=len) if good else ""

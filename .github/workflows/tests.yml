@@ -14,3 +14,25 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
       - run: uv run pytest -q
+  validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Reference validation replay
+        run: |
+          set -euo pipefail
+          out=$(uv run python validation/run.py --replay validation/recordings/2026-11-14.json.gz)
+          echo "$out" | sed -n '1,12p'
+          ! echo "$out" | grep -q "requests were not in the recording"
+          echo "$out" | grep -Fq "Sensitivity, strict (expected verdict and code): 65/65"
+          echo "$out" | grep -Fq "Specificity (clean entries with Pass): 50/50"
+      - name: Level 4 validation replay
+        run: |
+          set -euo pipefail
+          out=$(uv run python validation/run_claims.py --replay validation/recordings/2026-11-14-claims-claude-sonnet-5-5.json.gz)
+          echo "$out" | sed -n '1,12p'
+          echo "$out" | grep -Fq "Agreement with the expected verdict: 20/20"
+      - name: Format validation replay
+        run: uv run python validation/check_formats.py --replay validation/recordings/2026-11-14.json.gz

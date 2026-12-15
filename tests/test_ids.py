@@ -1,4 +1,4 @@
-from starbuck.ids import containment, detect, find_ids, norm_doi, same_name, title_similarity
+from starbuck.ids import containment, detect, find_ids, guess_title, norm_doi, norm_isbn, same_name, title_similarity
 
 
 def test_doi_forms():
@@ -21,9 +21,20 @@ def test_detect():
     assert detect("https://arxiv.org/abs/2408.03314") == ("arxiv", "2408.03314")
     assert detect("1706.03762") == ("arxiv", "1706.03762")
     assert detect("PMC3786581") == ("pmcid", "PMC3786581")
-    assert detect("isbn:0-19-957777-4")[0] == "isbn"
+    assert detect("isbn:0-19-957777-3") == ("isbn", "9780199577774")
+    assert detect("ISBN 978-0-7817-7206-8") == ("isbn", "9780781772068")
+    assert detect("isbn:0-19-957777-4") is None  # wrong ISBN-10 check digit
+    assert detect("9780199577779") is None  # wrong ISBN-13 check digit
     assert detect("10.1000/x") == ("doi", "10.1000/x")
     assert detect("hello") is None
+
+
+def test_isbn_normalisation_and_comma_title():
+    assert norm_isbn("0-19-957777-3") == "9780199577774"
+    assert norm_isbn("9780199577779") is None
+    assert find_ids("Smith J. A book. isbn: 978-0-7817-7206-8")["isbn"] == "9780781772068"
+    assert guess_title("Smith J, Doe K. Spirometry, lung function and exercise. Lancet 2020;1:2.") == (
+        "Spirometry, lung function and exercise")
 
 
 def test_find_ids_in_free_text():

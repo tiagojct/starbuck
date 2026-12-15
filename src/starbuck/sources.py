@@ -127,6 +127,8 @@ class Sources:
                 await self._pace(host)
                 try:
                     r = await self.http.get(url, params=params)
+                except httpx.InvalidURL as exc:
+                    raise ServiceError(service, f"invalid URL ({exc})") from exc
                 except httpx.HTTPError as exc:
                     last = f"{type(exc).__name__}: {exc}"
                     if attempt < ATTEMPTS - 1:
@@ -220,11 +222,8 @@ class Sources:
             r = await self._get("doi.org", f"{HANDLES}/{quote(doi, safe='/:;()')}")
             if r.status_code == 404:
                 return False
-            try:
-                return r.json().get("responseCode") == 1
-            except ValueError:
-                return False
-        return await self._cached(f"h:{doi}", make)
+            return r.json().get("responseCode") == 1  # an unreadable answer is a ServiceError, not a False
+        return await self._cached(f"h:{doi}", make, "doi.org")
 
     # ------------------------------------------------------------ PubMed
 
@@ -330,6 +329,8 @@ class Sources:
                 try:
                     async with self.http.stream("GET", url) as r:
                         return r.status_code
+                except httpx.InvalidURL as exc:
+                    raise ServiceError("web", f"invalid URL ({exc})") from exc
                 except httpx.HTTPError as exc:
                     raise ServiceError("web", f"{type(exc).__name__}") from exc
         return await self._cached(f"url:{url}", make)

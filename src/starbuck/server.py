@@ -186,6 +186,7 @@ async def prepare_claims(path: str, bibliography: list[str] | None = None, repor
         async with make_sources() as src:
             result = await check_document(doc, src)
             prepared = await prepare(doc, result, src, texts, library)
+            result["sources"] = sorted(src.used)
         not_run(result, "prepared; the verdicts have not been recorded yet (record_claims)")
         write_outputs(result, out_dir, report_stem(doc.path))
         claims_json.write_text(json.dumps(prepared, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -218,6 +219,8 @@ async def record_claims(path: str, verdicts: list[ClaimVerdict], report_dir: str
     given = {v.id: {**v.model_dump(), "judged_by": judged_by} for v in verdicts}
     final = validate(prepared, given)
     apply(result, final, judged_by)
+    claims_json.write_text(json.dumps({**prepared, "verdicts": given}, indent=1, ensure_ascii=False),
+                           encoding="utf-8")
     paths = write_outputs(result, out_dir, report_stem(str(Path(path).expanduser())))
     reports = {k: str(v) for k, v in paths.items()}
     render_error = None

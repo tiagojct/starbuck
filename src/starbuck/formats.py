@@ -295,6 +295,111 @@ def _heading_styles(z: zipfile.ZipFile) -> dict[str, int]:
     return out
 
 
+def _paragraph_markdown(p: ET.Element, items: dict[str, dict],
+                        seen_heading: bool) -> tuple[str, list[tuple[str, str]]]:
+    """Markdown text of one Word paragraph, with citation fields replaced by [@keys].
+    Also returns the footnote and endnote ids referenced in the paragraph."""
+    out: list[str] = []
+    notes: list[tuple[str, str]] = []
+    depth = 0  # field nesting
+    instr: list[str] = []
+    data: list[str] = []  # EndNote keeps the record base64-encoded in w:fldData (EN.CITE.DATA)
+    in_result = False
+    field_keys: list[str] = []
+    sup: list[str] = []
+    superscript = False
+    hidden: set[int] = set()  # text of Mendeley Cite citations, replaced by the keys
+
+    def flush() -> None:
+        if not sup:
+            return
+        raw = "".join(sup)
+        sup.clear()
+        before = "".join(out)
+        if seen_heading and SUP_CITE.fullmatch(raw) and not UNIT_BEFORE.search(before):
+            out.append(f" [{raw.strip()}]")
+        else:
+            out.append(raw)
+
+    for el in p.iter():
+        if id(el) in hidden:
+            continue
+        if el.tag == f"{W}sdt":
+            tag = el.find(f"{W}sdtPr/{W}tag")
+            recs = mendeley_cite_records(tag.get(f"{W}val") or "") if tag is not None else []
+            if recs:
+                flush()
+                for r in recs:
+                    items.setdefault(r["id"], r)
+                out.append(" [" + "; ".join(f"@{r['id']}" for r in recs) + "]")
+                hidden.update(id(t) for t in el.iter(f"{W}t"))
+            continue
+        if el.tag == f"{W}r":
+            va = el.find(f"{W}rPr/{W}vertAlign")
+            superscript = va is not None and va.get(f"{W}val") == "superscript"
+        if el.tag != f"{W}t" or not superscript:
+            if el.tag in (f"{W}t", f"{W}fldChar", f"{W}fldSimple", f"{W}tab", f"{W}br"):
+                flush()
+        if el.tag == f"{W}fldSimple":
+            recs = field_records(el.get(f"{W}instr") or "")
+            if recs:
+                for r in recs:
+                    items.setdefault(r["id"], r)
+                out.append(" [" + "; ".join(f"@{r['id']}" for r in recs) + "]")
+                for t in el.iter(f"{W}t"):
+                    t.text = ""  # the shown citation is replaced by the keys
+        elif el.tag == f"{W}fldChar":
+            kind = el.get(f"{W}fldCharType")
+            if kind == "begin":
+                depth += 1
+                if depth == 1:
+                    instr, data, in_result, field_keys = [], [], False, []
+                data.append(el.findtext(f"{W}fldData") or "")
+            elif kind == "separate" and depth == 1:
+                recs = field_records("".join(instr) + _decode(data))
+                if recs:
+                    for r in recs:
+                        items.setdefault(r["id"], r)
+                    field_keys = [r["id"] for r in recs]
+                    out.append(" [" + "; ".join(f"@{k}" for k in field_keys) + "]")
+                in_result = True
+            elif kind == "end":
+                depth = max(0, depth - 1)  # a field can end in a later paragraph than it began
+                if depth == 0:
+                    in_result, field_keys = False, []
+        elif el.tag == f"{W}instrText" and depth >= 1:
+            instr.append(el.text or "")
+        elif el.tag == f"{W}t" and el.text:
+            if depth and in_result and field_keys:
+                continue  # the citation as Word shows it, replaced by the keys
+            if depth and not in_result:
+                continue
+            if superscript:
+                sup.append(el.text)
+            else:
+                out.append(el.text)
+        elif el.tag == f"{W}tab":
+            out.append(" ")
+        elif el.tag in (f"{W}br", f"{W}cr"):
+            out.append(" ")
+        elif el.tag == f"{W}footnoteReference":
+            notes.append(("footnote", el.get(f"{W}id") or ""))
+        elif el.tag == f"{W}endnoteReference":
+            notes.append(("endnote", el.get(f"{W}id") or ""))
+    flush()
+    return re.sub(r"\s+", " ", "".join(out)).strip(), notes
+
+
+def _docx_notes(z: zipfile.ZipFile, part: str, tag: str) -> dict[str, list[ET.Element]]:
+    """Footnote or endnote paragraphs by note id (empty when the part is absent)."""
+    try:
+        root = ET.fromstring(z.read(part))
+    except (KeyError, ET.ParseError):
+        return {}
+    return {note.get(f"{W}id") or f"n{i}": list(note.iter(f"{W}p"))
+            for i, note in enumerate(root.findall(tag))}
+
+
 def docx_to_markdown(path: Path) -> tuple[str, list[dict], list[int], str]:
     """(Markdown text, CSL items from the citation fields, paragraph number of each line, date)."""
     try:
@@ -310,9 +415,12 @@ def docx_to_markdown(path: Path) -> tuple[str, list[dict], list[int], str]:
             date = m.group(1)
     except KeyError:
         pass
+    footnotes = _docx_notes(z, "word/footnotes.xml", f"{W}footnote")
+    endnotes = _docx_notes(z, "word/endnotes.xml", f"{W}endnote")
     items: dict[str, dict] = {}
     lines: list[str] = []
     para_of_line: list[int] = []
+    seen_notes: set[tuple[str, str]] = set()
     in_refs = False
     counters: dict[str, int] = {}
     body = root.find(f"{W}body")
@@ -322,92 +430,10 @@ def docx_to_markdown(path: Path) -> tuple[str, list[dict], list[int], str]:
             paragraphs.append(el)
         elif el.tag == f"{W}sdt":  # a content control around whole paragraphs (a bibliography, a section)
             paragraphs += [p for p in el.iter(f"{W}p")]
+    has_headings = any(_is_heading(p, styles) for p in paragraphs)
     seen_heading = False  # superscript numbers before the first heading are affiliations, not citations
     for n, p in enumerate(paragraphs, 1):
-        out: list[str] = []
-        depth = 0  # field nesting
-        instr: list[str] = []
-        data: list[str] = []  # EndNote keeps the record base64-encoded in w:fldData (EN.CITE.DATA)
-        in_result = False
-        field_keys: list[str] = []
-        sup: list[str] = []
-        superscript = False
-
-        def flush(sup: list[str] = sup, out: list[str] = out, seen_heading: bool = seen_heading) -> None:
-            if not sup:
-                return
-            raw = "".join(sup)
-            sup.clear()
-            before = "".join(out)
-            if seen_heading and SUP_CITE.fullmatch(raw) and not UNIT_BEFORE.search(before):
-                out.append(f" [{raw.strip()}]")
-            else:
-                out.append(raw)
-
-        hidden: set[int] = set()  # text of Mendeley Cite citations, replaced by the keys
-        for el in p.iter():
-            if id(el) in hidden:
-                continue
-            if el.tag == f"{W}sdt":
-                tag = el.find(f"{W}sdtPr/{W}tag")
-                recs = mendeley_cite_records(tag.get(f"{W}val") or "") if tag is not None else []
-                if recs:
-                    flush()
-                    for r in recs:
-                        items.setdefault(r["id"], r)
-                    out.append(" [" + "; ".join(f"@{r['id']}" for r in recs) + "]")
-                    hidden.update(id(t) for t in el.iter(f"{W}t"))
-                continue
-            if el.tag == f"{W}r":
-                va = el.find(f"{W}rPr/{W}vertAlign")
-                superscript = va is not None and va.get(f"{W}val") == "superscript"
-            if el.tag != f"{W}t" or not superscript:
-                if el.tag in (f"{W}t", f"{W}fldChar", f"{W}fldSimple", f"{W}tab", f"{W}br"):
-                    flush()
-            if el.tag == f"{W}fldSimple":
-                recs = field_records(el.get(f"{W}instr") or "")
-                if recs:
-                    for r in recs:
-                        items.setdefault(r["id"], r)
-                    out.append(" [" + "; ".join(f"@{r['id']}" for r in recs) + "]")
-                    for t in el.iter(f"{W}t"):
-                        t.text = ""  # the shown citation is replaced by the keys
-            elif el.tag == f"{W}fldChar":
-                kind = el.get(f"{W}fldCharType")
-                if kind == "begin":
-                    depth += 1
-                    if depth == 1:
-                        instr, data, in_result, field_keys = [], [], False, []
-                    data.append(el.findtext(f"{W}fldData") or "")
-                elif kind == "separate" and depth == 1:
-                    recs = field_records("".join(instr) + _decode(data))
-                    if recs:
-                        for r in recs:
-                            items.setdefault(r["id"], r)
-                        field_keys = [r["id"] for r in recs]
-                        out.append(" [" + "; ".join(f"@{k}" for k in field_keys) + "]")
-                    in_result = True
-                elif kind == "end":
-                    depth = max(0, depth - 1)  # a field can end in a later paragraph than it began
-                    if depth == 0:
-                        in_result, field_keys = False, []
-            elif el.tag == f"{W}instrText" and depth >= 1:
-                instr.append(el.text or "")
-            elif el.tag == f"{W}t" and el.text:
-                if depth and in_result and field_keys:
-                    continue  # the citation as Word shows it, replaced by the keys
-                if depth and not in_result:
-                    continue
-                if superscript:
-                    sup.append(el.text)
-                else:
-                    out.append(el.text)
-            elif el.tag in (f"{W}tab",):
-                out.append(" ")
-            elif el.tag in (f"{W}br", f"{W}cr"):
-                out.append(" ")
-        flush()
-        text = re.sub(r"\s+", " ", "".join(out)).strip()
+        text, note_refs = _paragraph_markdown(p, items, seen_heading)
         if not text:
             continue
         level = _is_heading(p, styles)
@@ -428,6 +454,18 @@ def docx_to_markdown(path: Path) -> tuple[str, list[dict], list[int], str]:
                 text = f"{counters[nid]}. {text}"
         lines += [text, ""]
         para_of_line += [n, n]
+        for kind, nid in note_refs:
+            if (kind, nid) in seen_notes:
+                continue
+            seen_notes.add((kind, nid))
+            for note_p in (footnotes if kind == "footnote" else endnotes).get(nid, []):
+                note_text, _ = _paragraph_markdown(note_p, items, True)
+                if note_text:
+                    lines += [note_text, ""]
+                    para_of_line += [n, n]
+        if not has_headings and not seen_heading:
+            # A document without headings: skip the title page (first block), then parse superscripts.
+            seen_heading = True
     return "\n".join(lines) + "\n", list(items.values()), para_of_line, date
 
 
