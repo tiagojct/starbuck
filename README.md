@@ -353,7 +353,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: tiagojct/starbuck@v0.3.0
+      - uses: tiagojct/starbuck@v0.5.0
         with:
           manuscripts: paper.qmd
           email: ${{ vars.STARBUCK_EMAIL }}
@@ -368,7 +368,7 @@ artifact `starbuck-reports`.
 ```yaml
 repos:
   - repo: https://github.com/tiagojct/starbuck
-    rev: v0.3.0
+    rev: v0.5.0
     hooks:
       - id: starbuck
 ```

@@ -2,6 +2,21 @@
 
 Starbuck follows semantic versions. Before 1.0, a change in the second number (0.4) can add commands, options and result codes; the meaning of Fail, Check, Note and Pass does not change.
 
+## 0.5.0 (2026-12-15)
+
+Local web view, shared judge settings and review fixes.
+
+- `starbuck web`: a single-user local browser view on 127.0.0.1. Drop a manuscript and its bibliography files, or enter a path on this computer; read the verdicts, findings and missing entries, and open the HTML report. The server uses a random link token, an HttpOnly SameSite=Strict cookie and same-origin JSON requests. Uploaded files are checked in a temporary folder that is removed after the check.
+- Judge settings in the web view: enter the OpenAI-compatible endpoint, model and API key once. Settings are saved in `~/.config/starbuck/config.json` (or `STARBUCK_CONFIG`), readable only by the user, shared by the command line, the web view and the Sub-Sub References panel. Environment variables still take precedence.
+- Level 4: successful judge answers are cached for 30 days, keyed by the model and the exact prompt; a rerun reuses them and asks again only for failed or changed claims. `STARBUCK_JUDGE_PARALLEL` sets judge concurrency (1 to 16). Expired cache rows are pruned when the cache opens.
+- Word: citations in footnotes and endnotes are read; superscript citations are parsed in documents without heading styles; the document creation date is used as the manuscript date when no other date is given.
+- Parsing: numbered citations attached to a preceding word or LaTeX command are found; author-year parsing ignores parenthetical phrases such as "(In 2019)", "(May 2020)" and "(Figure 2, 2020)"; author-year citation markup is removed before level 4 number checks; titles with commas and journal-year fragments are no longer mistaken for author lists; ISBN check digits are validated and lowercase or unspaced ISBN labels are detected.
+- Level 3 and services: a PMID-only or arXiv-only reference uses the DOI supplied by its record to check Crossref update notices; PubMed's Expression of Concern publication type is flagged as a notice; partial service failures are counted in the summary and give exit code 3. Invalid URLs and unreadable doi.org answers are reported as service problems, not as missing references or crashes.
+- Zotero: reads a consistent snapshot with SQLite's backup API and skips trashed items, notes and attachments when matching DOI or title.
+- MCP: `record_claims` writes the verdicts to `<name>-claims.json`; level 4 preparation adds its services to the report's source list.
+- Validation and CI: `validation/check_formats.py` replays LaTeX, numbered Markdown, author-year Markdown and Word cases against the validation recording; the tests workflow runs the reference, level 4 and format replays.
+- Site and README updated for the local web view, shared judge settings and the Sub-Sub References panel.
+
 ## 0.4.2 (2026-11-15)
 
 - A retracted article whose Crossref record lists its own notices in `update-to` (The Lancet does this for Mehra et al. 2020) is no longer reported as "a retraction notice, not the work itself". The retraction is still a Fail.

@@ -1,7 +1,7 @@
 # GitHub Action: check the references of one or more manuscripts on each push or pull request.
 #
 #   - uses: actions/checkout@v4
-#   - uses: tiagojct/starbuck@v0.3.0
+#   - uses: tiagojct/starbuck@v0.5.0
 #     with:
 #       manuscripts: paper.qmd
 #       email: ${{ vars.STARBUCK_EMAIL }}
