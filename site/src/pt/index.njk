@@ -22,14 +22,14 @@ alt: /
 					</div>
 					<div class="install-panel" role="tabpanel" id="panel-uv" aria-labelledby="tab-uv">
 						<pre class="cmd"><code>uv tool install starbuck</code></pre>
-						<p>Depois, <code>starbuck check artigo.docx</code>. Precisa do <a href="https://docs.astral.sh/uv/" rel="noopener">uv</a>. <a href="/guide/" hreflang="en">Guia, em inglês</a>.</p>
+						<p>Depois, <code>starbuck check artigo.docx</code>, ou <code>starbuck web</code> para uma vista local no navegador. Precisa do <a href="https://docs.astral.sh/uv/" rel="noopener">uv</a>. <a href="/guide/" hreflang="en">Guia, em inglês</a>.</p>
 					</div>
 					<div class="install-panel" role="tabpanel" id="panel-subsub" aria-labelledby="tab-subsub" hidden>
 						<pre class="cmd"><code>subsub init --starbuck on</code></pre>
 						<p>O Sub-Sub descarrega o Starbuck da primeira vez. Depois, escreva <code>/verify artigo.docx</code>.</p>
 					</div>
 				</div>
-				<p class="newcomer sibling">O Starbuck é o verificador de referências do <a href="{{ site.subsub }}/pt/">Sub-Sub</a>, o assistente de investigação para o Zotero. Também funciona sozinho: no terminal, numa GitHub Action ou a partir de qualquer agente de IA.</p>
+				<p class="newcomer sibling">O Starbuck é o verificador de referências do <a href="{{ site.subsub }}/pt/">Sub-Sub</a>, o assistente de investigação para o Zotero. Também funciona sozinho: no terminal, numa página local no navegador, numa GitHub Action ou a partir de qualquer agente de IA.</p>
 			</div>
 			<div class="prose-block">
 				<h2>Quatro perguntas para cada referência</h2>
@@ -56,6 +56,7 @@ alt: /
 			</div>
 			<div class="prose-block">
 				<p>O relatório abre num navegador ou no Word. Começa pelas referências que precisam de atenção, cada uma com a razão, os dados citados e os do registo lado a lado, a frase que a cita e o que fazer.</p>
+				<p><code>starbuck web</code> abre uma página local no navegador: escolha um manuscrito e os ficheiros da bibliografia, ou indique um caminho, veja os resultados e abra o relatório. No Sub-Sub, o painel Referências faz a mesma verificação e partilha as definições do juiz com o Starbuck autónomo.</p>
 				<p>Testado em {{ validation.strict.n }} erros introduzidos de propósito: encontrou {{ validation.strict.k }} com o resultado esperado, e as {{ validation.specificity.n }} referências corretas passaram. Fora da biomedicina, e para livros e obras em português, há mais referências que não consegue confirmar. <a href="/validation/" hreflang="en">Os testes e os limites, em inglês</a>.</p>
 			</div>
 		</div>

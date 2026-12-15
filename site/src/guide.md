@@ -49,6 +49,18 @@ starbuck check paper.qmd --date 2026-03-01   # date of the manuscript, for retra
 starbuck ids 10.1183/09031936.00080312 arXiv:1706.03762
 ```
 
+## Local web view
+
+```sh
+starbuck web
+```
+
+opens a single-user page on `127.0.0.1` in your browser. Drop a manuscript and any separate bibliography files, or enter a path on this computer. The page shows the verdicts and findings, lists citations without an entry, entries the text does not cite and sentences without a citation, and opens the HTML report.
+
+Path checks write the report to `_starbuck` next to the manuscript, as the command line does. Uploaded files are checked in a temporary folder that is removed after the check. Use `--port 8765` to choose a port and `--no-open` to keep the browser closed.
+
+The server binds to localhost only and uses a random link token, an HttpOnly SameSite=Strict cookie and same-origin JSON requests. Your files stay on your computer; the check uses the same public services as the command line. For claim support in the page, choose Judge settings (see below). The References panel in the Sub-Sub browser view runs the same checks and shares the same judge settings.
+
 ## Formats
 
 | Manuscript | Citations | References |
@@ -114,7 +126,7 @@ BibTeX files keep their layout: only the changed fields change. CSL JSON and YAM
 
 Level 4 asks whether each source supports the sentence that cites it. It is optional, because it sends the citing sentences to a language model.
 
-1. Set the model. Any OpenAI-compatible endpoint works: a hosted provider, or a local server such as Ollama.
+1. Set the judge. Any OpenAI-compatible endpoint works: a hosted provider, or a local server such as Ollama. In `starbuck web`, choose Judge settings and enter the endpoint, model and API key. The Sub-Sub References panel opens the same Judge settings. The settings are saved in `~/.config/starbuck/config.json` (or `STARBUCK_CONFIG`), readable only by you, and the command line uses them too. Environment variables still work and take precedence:
 
    ```sh
    export STARBUCK_JUDGE_URL=https://api.example.org/v1
@@ -132,7 +144,7 @@ Level 4 asks whether each source supports the sentence that cites it. It is opti
 
 `--zotero` reads a copy of your Zotero database (`~/Zotero`, or the folder you give), so Zotero can stay open and the library does not change. A second model (`STARBUCK_JUDGE2_MODEL`) makes both judge every sentence; where they differ, the report keeps the less supportive verdict and shows both.
 
-A language model can be wrong. On 60 claims from a public dataset, a strong model gave the expected verdict for 48 ([Validation](/validation/)). Read the source before you change the text. In Sub-Sub, the model you already use judges, and no settings are needed: see [Starbuck in Sub-Sub](/sub-sub/).
+A language model can be wrong. On 60 claims from a public dataset, a strong model gave the expected verdict for 48 ([Validation](/validation/)). Read the source before you change the text. In the Sub-Sub chat, the model you use for Sub-Sub judges `/verify ... claims`; the browser References panel uses the shared Judge settings. See [Starbuck in Sub-Sub](/sub-sub/).
 
 ## Settings
 
@@ -142,12 +154,13 @@ A language model can be wrong. On 60 claims from a public dataset, a strong mode
 | `NCBI_API_KEY` | Higher request rate for PubMed. |
 | `OPENALEX_API_KEY` | OpenAlex API key. |
 | `QUARTO_PATH` | Path to Quarto when it is not on the PATH. |
-| `STARBUCK_JUDGE_URL`, `_MODEL`, `_KEY` | Level 4 model. |
+| `STARBUCK_JUDGE_URL`, `_MODEL`, `_KEY` | Level 4 model. Used instead of the saved judge settings. |
+| `STARBUCK_CONFIG` | Path to the settings file (default `~/.config/starbuck/config.json`). |
 | `STARBUCK_JUDGE2_MODEL`, `_URL`, `_KEY` | Optional second judge. URL and key default to the first judge's. |
 | `STARBUCK_ZOTERO_DIR` | Zotero data folder for `--zotero`. |
 | `STARBUCK_CACHE_DIR`, `STARBUCK_NO_CACHE` | Where the cache is kept; set `STARBUCK_NO_CACHE=1` to turn it off. |
 
-Starbuck keeps the answers of the services in a cache, so a second run asks again only for new or changed references. Answers about retractions and corrections are kept for one day, records for seven. `starbuck cache --clear` empties it.
+Starbuck keeps the answers of the services in a cache, so a second run asks again only for new or changed references. Answers about retractions and corrections are kept for one day, records for seven. Successful level 4 judge answers are kept for 30 days, keyed by the model and the exact prompt. Expired answers are removed when the cache opens. `starbuck cache --clear` empties it.
 
 ## Try it on the demo
 

@@ -23,7 +23,7 @@ alt: /pt/
 					</div>
 					<div class="install-panel" role="tabpanel" id="panel-uv" aria-labelledby="tab-uv">
 						<pre class="cmd"><code>uv tool install starbuck</code></pre>
-						<p>Then <code>starbuck check paper.docx</code>. Needs <a href="https://docs.astral.sh/uv/" rel="noopener">uv</a>; Python 3.11 or later comes with it. <a href="/guide/">Guide</a>.</p>
+						<p>Then <code>starbuck check paper.docx</code>, or <code>starbuck web</code> for a local browser view. Needs <a href="https://docs.astral.sh/uv/" rel="noopener">uv</a>; Python 3.11 or later comes with it. <a href="/guide/">Guide</a>.</p>
 					</div>
 					<div class="install-panel" role="tabpanel" id="panel-pipx" aria-labelledby="tab-pipx" hidden>
 						<pre class="cmd"><code>pipx install starbuck</code></pre>
@@ -35,7 +35,7 @@ alt: /pt/
 					</div>
 				</div>
 				<p class="hero-alt">Word, LaTeX, Markdown and Quarto. Zotero, Mendeley, EndNote and Citavi citations in Word are read directly. <a href="/how-it-checks/">How it checks</a> · <a href="/validation/">How well it checks</a></p>
-				<p class="newcomer sibling">Starbuck is the reference checker of <a href="{{ site.subsub }}">Sub-Sub</a>, the research assistant for Zotero. It also works on its own: in the terminal, in a GitHub Action, or from any AI agent.</p>
+				<p class="newcomer sibling">Starbuck is the reference checker of <a href="{{ site.subsub }}">Sub-Sub</a>, the research assistant for Zotero. It also works on its own: in the terminal and in a local browser view, in a GitHub Action, or from any AI agent.</p>
 			</div>
 
 			<figure class="specimen-fig" data-plate>
@@ -119,6 +119,7 @@ alt: /pt/
 			<div class="prose-block">
 				<p>The report is a Quarto document that renders to one HTML page or to Word, with a JSON file for other tools. It starts with the references that need attention, each with the reason, the cited and the recorded details side by side, the sentence that cites it, and what to do.</p>
 				<p><code>starbuck fix</code> turns the corrections that the records support into a diff of your <code>.bib</code>, CSL or Markdown file: a missing DOI, a wrong year, the published version of a preprint. It changes the file only with <code>--in-place</code>, and keeps a copy.</p>
+				<p>For a browser view, run <code>starbuck web</code>: a local page where you drop a manuscript and its bibliography files, or enter a path, read the verdicts and open the report. Judge settings for claim support are saved on your computer.</p>
 			</div>
 		</div>
 	</div>
@@ -131,12 +132,12 @@ alt: /pt/
 		<div class="pair">
 			<div>
 				<h3>Starbuck on its own</h3>
-				<p>A command for the terminal, an MCP server for any AI agent, a GitHub Action and a pre-commit hook. For authors before submission, for co-authors, for editors and reviewers, and for agents that must check the sources they write.</p>
+				<p>A command for the terminal, a local browser view, an MCP server for any AI agent, a GitHub Action and a pre-commit hook. In the browser view, drop a manuscript and its bibliography, read the results and open the report; with a judge configured, the same page checks claim support. For authors before submission, for co-authors, for editors and reviewers, and for agents that must check the sources they write.</p>
 				<p><a href="/guide/">Guide</a> · <a href="/automate/">Automate</a></p>
 			</div>
 			<div class="pair-box">
 				<h3>Starbuck in Sub-Sub</h3>
-				<p><a href="{{ site.subsub }}">Sub-Sub</a> is a research assistant that works from your own Zotero library. With reference checks on, its Researcher has <code>/verify</code>: Starbuck checks the manuscript, the model you use in Sub-Sub judges claim support, and Sub-Sub asks before a report or a correction is written outside your folders.</p>
+				<p><a href="{{ site.subsub }}">Sub-Sub</a> is a research assistant that works from your own Zotero library. Its browser view has a References panel: choose a manuscript from your working folder or Sub-Sub folder, run Starbuck there, read the results and open the report. Judge settings are shared with standalone Starbuck. Its Researcher also has <code>/verify</code>: Starbuck checks the manuscript, the model you use in Sub-Sub judges claim support in the chat command, and Sub-Sub asks before a report or a correction is written outside your folders.</p>
 				<p><a href="/sub-sub/">How they work together</a> · <a href="{{ site.subsub }}/install/#reference-checks-starbuck">Turn it on in Sub-Sub</a></p>
 			</div>
 		</div>
