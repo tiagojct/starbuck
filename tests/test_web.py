@@ -127,6 +127,31 @@ def test_check_uploaded_files_and_errors(server, tmp_path):
         client.close()
 
 
+def test_uploaded_plain_manuscript_uses_dropped_bibliography(server):
+    bib = """@article{miller,
+  title = {Standardisation of spirometry},
+  author = {Miller, M. R.},
+  year = {2005},
+  doi = {10.1183/09031936.05.00034805}
+}
+"""
+    client = logged_in(server)
+    try:
+        files = [
+            {"name": "paper.md", "data": base64.b64encode(b"Spirometry needs standards [@miller].\n").decode()},
+            {"name": "refs.bib", "data": base64.b64encode(bib.encode()).decode()},
+        ]
+        res = client.post("/api/check", json={"files": files})
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["report"]["summary"]["references_checked"] == 1
+        assert data["report"]["summary"]["pass"] == 1
+        assert data["report"]["summary"]["missing_entries"] == 0
+        assert data["report"]["missing"] == []
+    finally:
+        client.close()
+
+
 def test_parser_has_web_command():
     args = parser().parse_args(["web", "--no-open", "--port", "8765"])
     assert args.command == "web" and args.no_open is True and args.port == 8765

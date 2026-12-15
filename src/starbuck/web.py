@@ -33,6 +33,7 @@ from .render import RenderError, render
 from .report import report_stem, write_outputs
 
 ALLOWED = {".md", ".qmd", ".markdown", ".rmd", ".txt", ".docx", ".tex", ".ltx"}
+BIBLIOGRAPHY = {".bib", ".bibtex", ".biblatex", ".json", ".yaml", ".yml"}
 MAX_BODY = 48_000_000  # bytes of JSON (base64 included)
 MAX_UPLOAD = 32_000_000  # bytes after decoding all uploaded files
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -86,8 +87,9 @@ def check_request(method: str, pathname: str, key: str | None, headers: dict[str
     return 0, "", common
 
 
-async def _run_check(path: Path, out_dir: Path, claims: bool) -> tuple[dict, dict, bytes | None, Path | None, str]:
-    doc = read_manuscript(path)
+async def _run_check(path: Path, out_dir: Path, claims: bool,
+                     bibliography: list[Path] | None = None) -> tuple[dict, dict, bytes | None, Path | None, str]:
+    doc = read_manuscript(path, bibliography or None)
     if doc.style == "none":
         raise WebError(400, "No citations were found. Add [@key] citations with a bibliography, or numbered [1] "
                             "citations with a numbered list under a References or Sources heading.")
@@ -281,6 +283,7 @@ class Handler(BaseHTTPRequestHandler):
                 total = 0
                 names: set[str] = set()
                 manuscript: Path | None = None
+                bibliography: list[Path] = []
                 for item in uploaded:
                     if not isinstance(item, dict):
                         raise WebError(400, "Bad file entry.")
@@ -299,13 +302,16 @@ class Handler(BaseHTTPRequestHandler):
                         raise WebError(413, "The files are too large.")
                     dest = folder / name
                     dest.write_bytes(raw)
-                    if manuscript is None and dest.suffix.lower() in ALLOWED:
+                    suffix = dest.suffix.lower()
+                    if suffix in BIBLIOGRAPHY:
+                        bibliography.append(dest)
+                    if manuscript is None and suffix in ALLOWED:
                         manuscript = dest
                 if manuscript is None:
                     raise WebError(400, "None of the files is a Word, LaTeX, Markdown or Quarto manuscript.")
                 try:
                     result, _paths, html_bytes, _report_path, render_error = asyncio.run(
-                        _run_check(manuscript, folder / "_starbuck", claims))
+                        _run_check(manuscript, folder / "_starbuck", claims, bibliography))
                 except ParseError as exc:
                     raise WebError(400, str(exc))
                 report_path = None  # the temporary folder is removed after the response
